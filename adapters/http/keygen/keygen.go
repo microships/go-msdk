@@ -48,3 +48,30 @@ func attribute(read func(Attributes) string) key.Extractor[*http.Request] {
 		return read(attrs), ok
 	}
 }
+
+// BySubject shares one budget across all devices of an authenticated caller.
+func BySubject() *key.Generator[*http.Request] {
+	return preset("subject")
+}
+
+// BySubjectAndDevice assigns one budget to each verified subject/device pair.
+func BySubjectAndDevice() *key.Generator[*http.Request] {
+	return preset("subject", "device_id")
+}
+
+// ByRemoteIP uses the direct peer from RemoteAddr, ignoring forwarding headers.
+func ByRemoteIP() *key.Generator[*http.Request] {
+	return preset("remote_ip")
+}
+
+func preset(names ...string) *key.Generator[*http.Request] {
+	fields := make(key.KeySpec, len(names))
+	for i, name := range names {
+		fields[i] = key.Field{Name: name, Source: name}
+	}
+	generator, err := key.New(fields, Sources())
+	if err != nil {
+		panic(err) // Only fixed, built-in source names reach this helper.
+	}
+	return generator
+}

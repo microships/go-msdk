@@ -18,6 +18,21 @@ type Rule struct {
 	OnError  func(error) bool
 }
 
+// Send is a single outbound HTTP operation. The caller owns the final body.
+type Send = func(context.Context) (*http.Response, error)
+
+// New binds an HTTP rule at startup and returns reusable outbound middleware.
+// Create a fresh request and body in send on every attempt. Only wrap replay-safe calls.
+// Statuses are copied. Shared callbacks must be safe for concurrent calls.
+func New(policy retry.Policy, rule Rule) func(Send) Send {
+	rule.Statuses = slices.Clone(rule.Statuses)
+	return func(send Send) Send {
+		return func(ctx context.Context) (*http.Response, error) {
+			return Do(ctx, policy, rule, send)
+		}
+	}
+}
+
 // Do calls send afresh per attempt. Supply only replay-safe operations and
 // rebuild request bodies each time. Intermediate responses are closed before
 // sleeping. The caller owns the final response, including an exhausted 5xx.

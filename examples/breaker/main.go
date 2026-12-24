@@ -41,16 +41,17 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	rule := httpbreaker.Rule{Statuses: cfg.Statuses}
+	breakerHTTP := httpbreaker.New(b, httpbreaker.Rule{Statuses: cfg.Statuses})
 	labels := []string{"closed", "open", "half-open"}
 	for i, status := range []int{503, 400, 502, 200, 503, 200, 200} {
 		if i == 4 || i == 6 {
 			time.Sleep(p.OpenFor)
 		}
 		before := b.State()
-		response, err := httpbreaker.Do(context.Background(), b, rule, func(context.Context) (*http.Response, error) {
+		send := breakerHTTP(func(context.Context) (*http.Response, error) {
 			return &http.Response{StatusCode: status, Body: http.NoBody}, nil
 		})
+		response, err := send(context.Background())
 		if errors.Is(err, cb.ErrOpen) {
 			fmt.Println(labels[before], "blocked")
 			continue

@@ -4,40 +4,18 @@ package main
 import (
 	"fmt"
 	"log"
-	"os"
-	"strconv"
-	"time"
 
 	"github.com/microships/go-msdk/components/flow/ratelimit"
 	"github.com/microships/go-msdk/configs"
+	"github.com/microships/go-msdk/examples/internal/settings"
 )
-
-func setting(app *configs.Config, name string) int {
-	raw, ok := os.LookupEnv(name)
-	if !ok {
-		raw, _ = app.Variable(name)
-	}
-	n, err := strconv.Atoi(raw)
-	if err != nil || n <= 0 {
-		log.Fatalf("%s must be a positive integer", name)
-	}
-	return n
-}
 
 func main() {
 	app, err := configs.Load("examples/users", "")
 	if err != nil {
 		log.Fatal(err)
 	}
-	ms := setting(app, "READ_USER_WINDOW_MS")
-	if int64(ms) > int64((1<<63-1)/time.Millisecond) {
-		log.Fatal("READ_USER_WINDOW_MS out of range")
-	}
-	readUser, err := ratelimit.New(ratelimit.Policy{
-		Limit:   setting(app, "READ_USER_LIMIT"),
-		Window:  time.Duration(ms) * time.Millisecond,
-		MaxKeys: setting(app, "READ_USER_MAX_KEYS"),
-	})
+	readUser, err := ratelimit.New(settings.ReadUserLimit(app))
 	if err != nil {
 		log.Fatal(err)
 	}

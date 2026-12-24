@@ -57,10 +57,11 @@ func main() {
 	policy := retry.Policy{MaxRetries: cfg.MaxRetries, Backoff: backoff}
 	busy := errors.New("temporary transport failure")
 	rule := httpretry.Rule{Statuses: cfg.Statuses, OnError: func(err error) bool { return errors.Is(err, busy) }}
+	retryHTTP := httpretry.New(policy, rule)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	calls := 0
-	response, err := httpretry.Do(ctx, policy, rule, func(ctx context.Context) (*http.Response, error) {
+	send := retryHTTP(func(ctx context.Context) (*http.Response, error) {
 		calls++
 		if calls == 1 {
 			fmt.Println("transport error")
@@ -73,6 +74,7 @@ func main() {
 		fmt.Println("HTTP", status)
 		return &http.Response{StatusCode: status, Body: http.NoBody}, nil
 	})
+	response, err := send(ctx)
 	if err != nil {
 		log.Fatal(err)
 	}

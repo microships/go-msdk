@@ -6,12 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"os"
-	"strconv"
 	"time"
 
 	"github.com/microships/go-msdk/components/flow/timeout"
 	"github.com/microships/go-msdk/configs"
+	"github.com/microships/go-msdk/examples/internal/settings"
 )
 
 func main() {
@@ -19,15 +18,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	raw, ok := os.LookupEnv("READ_USER_TIMEOUT_MS")
-	if !ok {
-		raw, _ = app.Variable("READ_USER_TIMEOUT_MS")
-	}
-	ms, err := strconv.ParseUint(raw, 10, 32)
-	if err != nil {
-		log.Fatal("invalid READ_USER_TIMEOUT_MS")
-	}
-	policy, err := timeout.New(time.Duration(ms) * time.Millisecond)
+	policy, err := timeout.New(settings.ReadUserTimeout(app))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -47,6 +38,6 @@ func main() {
 		} else if err != nil {
 			log.Fatal(err)
 		}
-		fmt.Printf("work=%dms budget=%dms %s\n", delay.Milliseconds(), ms, result)
+		fmt.Printf("work=%dms budget=%dms %s\n", delay.Milliseconds(), policy.Duration().Milliseconds(), result)
 	}
 }

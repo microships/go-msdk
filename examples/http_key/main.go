@@ -8,12 +8,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"time"
 
 	"github.com/microships/go-msdk/adapters/http/keygen"
 	"github.com/microships/go-msdk/adapters/http/middleware"
 	"github.com/microships/go-msdk/components/flow/ratelimit"
+	"github.com/microships/go-msdk/components/flow/timeout"
 	"github.com/microships/go-msdk/components/key"
+	"github.com/microships/go-msdk/configs"
+	"github.com/microships/go-msdk/examples/internal/settings"
 )
 
 func main() {
@@ -29,17 +31,33 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	limiter, err := ratelimit.New(ratelimit.Policy{Limit: 1, Window: time.Minute, MaxKeys: 100})
+	app, err := configs.Load("examples/users", "")
 	if err != nil {
 		log.Fatal(err)
 	}
-	handler := middleware.RateLimit(limiter, generator)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) }))
-	for _, device := range []string{"phone", "phone", "desktop"} {
+	limiter, err := ratelimit.New(settings.ReadUserLimit(app))
+	if err != nil {
+		log.Fatal(err)
+	}
+	budget, err := timeout.New(settings.ReadUserTimeout(app))
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	limit := middleware.RateLimit(limiter, generator)
+	deadline := middleware.Timeout(budget)
+	protect := middleware.Chain(limit, deadline)
+	readUser := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux := http.NewServeMux()
+	mux.Handle("GET /users/{id}", protect(readUser))
+	for _, device := range []string{"phone", "phone", "phone", "desktop"} {
 		// Simulate attributes supplied by authentication and routing middleware.
 		r := httptest.NewRequest("GET", "/users/me", nil)
 		r = keygen.WithAttributes(r, keygen.Attributes{Subject: "42", DeviceID: device, Route: "readUser"})
 		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, r)
+		mux.ServeHTTP(w, r)
 		fmt.Println(device, w.Code)
 	}
 }

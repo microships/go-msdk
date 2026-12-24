@@ -35,6 +35,21 @@ func (r Rule) classify(response *http.Response, err error) circuitbreaker.Outcom
 	return circuitbreaker.Ignore
 }
 
+// Send is a single outbound HTTP operation. The caller owns the final body.
+type Send = func(context.Context) (*http.Response, error)
+
+// New binds an HTTP rule at startup and returns reusable outbound middleware.
+// All wrapped operations share the supplied breaker. Scope it to one dependency.
+// Statuses are copied. Shared callbacks must be safe for concurrent calls.
+func New(breaker *circuitbreaker.Breaker, rule Rule) func(Send) Send {
+	rule.Statuses = slices.Clone(rule.Statuses)
+	return func(send Send) Send {
+		return func(ctx context.Context) (*http.Response, error) {
+			return Do(ctx, breaker, rule, send)
+		}
+	}
+}
+
 // Do returns admitted responses untouched. The caller owns the response body.
 // When blocked it returns nil and circuitbreaker.ErrOpen without invoking send.
 func Do(ctx context.Context, b *circuitbreaker.Breaker, rule Rule, send func(context.Context) (*http.Response, error)) (*http.Response, error) {

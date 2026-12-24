@@ -2,12 +2,14 @@
 
 Go library for composing Microships applications. The `configs` package loads [MSA 0.4.0, format 3](https://github.com/microships/msa/tree/v0.4.0) bindings for Entry and Exit. The [rate limit component](#rate-limits) controls admissions per key. [Timeouts](#timeouts) bound the time available for an operation. [Retry](#retry) repeats selected failures within that budget. A [circuit breaker](#circuit-breaker) pauses calls to an unhealthy dependency.
 
-## Install v0.1.0
+[Compose HTTP adapters](#compose-http-adapters) · [Load configuration](#load-at-startup)
+
+## Install v0.2.0
 
 From an application module using Go 1.25 or newer, install the configuration package. All flow components and HTTP adapters belong to the same module.
 
 ```sh
-go get github.com/microships/go-msdk/configs@v0.1.0
+go get github.com/microships/go-msdk/configs@v0.2.0
 ```
 
 ## Try the examples
@@ -17,11 +19,50 @@ Run these commands from the SDK repository root. The factory example prints the 
 ```sh
 MSA_ENV=local go run ./examples/factory
 MSA_ENV=stage go run ./examples/factory
+MSA_ENV=local go run ./examples/http_key
 go run ./examples/breaker
 go vet ./...
 go test -race ./...
 go doc ./configs
 ```
+
+## Compose HTTP adapters
+
+Build components once at startup and share them for the lifetime of the routes or dependency.
+
+### Incoming requests
+
+Wrap any `http.Handler` after authentication. See the [complete example](examples/http_key/main.go) for imports and environment settings.
+
+```go
+limiter, err := ratelimit.New(policy)
+if err != nil { return err }
+budget, err := timeout.New(duration)
+if err != nil { return err }
+
+limit := middleware.RateLimit(limiter, keygen.BySubject())
+deadline := middleware.Timeout(budget)
+protect := middleware.Chain(limit, deadline)
+mux.Handle("GET /users/{id}", protect(readUser))
+```
+
+`Chain(a, b)(handler)` runs in request order, equivalent to `a(b(handler))`. For a single middleware use `limit(readUser)` directly. Sharing the same limiter across routes shares their budgets. Use separate limiters for independent budgets.
+
+Have authentication set `keygen.WithAttributes` before admission. Choose `BySubject()` for one budget per user, `BySubjectAndDevice()` for a separate budget per pair, or `ByRemoteIP()` for the direct peer. The [configurable example](examples/http_key/main.go) uses an ordered key specification for custom groupings.
+
+### Outgoing calls
+
+Wrap a replay-safe function with signature `func(context.Context) (*http.Response, error)`. Each attempt must create its own request and body.
+
+```go
+retryHTTP := httpretry.New(retryPolicy, httpretry.Rule{Statuses: []int{503}})
+breakerHTTP := httpbreaker.New(breaker, httpbreaker.Rule{Statuses: []int{502, 503}})
+read := retryHTTP(breakerHTTP(send))
+
+response, err := read(ctx)
+```
+
+The breaker sees each attempt. With these rules an open circuit stops the retry loop. Each adapter copies its status list. Use concurrency-safe callbacks and close the final response body. The [retry](examples/retry/main.go) and [breaker](examples/breaker/main.go) examples load rules from JSON. The original `httpretry.Do` and `httpbreaker.Do` remain available.
 
 ## Load at startup
 
@@ -207,9 +248,9 @@ Compile a [key specification](examples/http_key/key.json) at startup. A field na
 ]
 ```
 
-With a one-request budget, the first phone request by user 42 succeeds, the second is limited and a desktop request succeeds. Remove the second field and run again. The desktop request now shares the phone's budget. For simultaneous per-user and per-device limits, create two independent policies. Checking two policies sequentially can consume the first ticket even if the second policy denies admission.
+With local defaults the first two phone requests by user 42 succeed, the third returns 429 and the desktop request succeeds. Remove the second field and run again. The desktop request now shares the phone's budget. For simultaneous per-user and per-device limits, create two independent policies. Checking two policies sequentially can consume the first ticket even if the second policy denies admission.
 
-Run the [net/http example](examples/http_key/main.go) with `go run ./examples/http_key`. It sends three in-memory requests.
+Run the [net/http example](examples/http_key/main.go) with `go run ./examples/http_key`. It sends four in-memory requests. Change the budget without editing code with `READ_USER_LIMIT=1 go run ./examples/http_key`.
 
 ```go
 sources := keygen.Sources()
